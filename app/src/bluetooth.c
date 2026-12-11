@@ -25,6 +25,7 @@ static volatile uint32_t s_bt_tx_queued;
 static volatile uint32_t s_bt_tx_completed;
 static volatile uint32_t s_bt_tx_aborted;
 static volatile uint32_t s_bt_tx_errors;
+static volatile uint32_t s_bt_tx_last_sent;
 static volatile uint8_t s_bt_tx_state; /* 0 idle, 1 queued, 2 active, 3 done, 4 aborted, 5 fault */
 static volatile int32_t s_bt_tx_last_errno;
 static volatile uint8_t s_bt_tx_callback_result; /* 1 done, 2 aborted */
@@ -71,9 +72,11 @@ static void bt_uart_callback(const struct device *dev, struct uart_event *evt,
 	ARG_UNUSED(user_data);
 
 	if (evt->type == UART_TX_DONE) {
+		s_bt_tx_last_sent = (uint32_t)evt->data.tx.len;
 		s_bt_tx_callback_result = 1;
 		k_sem_give(&s_bt_tx_done);
 	} else if (evt->type == UART_TX_ABORTED) {
+		s_bt_tx_last_sent = (uint32_t)evt->data.tx.len;
 		s_bt_tx_callback_result = 2;
 		k_sem_give(&s_bt_tx_done);
 	}
@@ -238,5 +241,6 @@ void bt_module_get_tx_diag(bt_tx_diag_t *diag)
 	diag->completed = s_bt_tx_completed;
 	diag->aborted = s_bt_tx_aborted;
 	diag->errors = s_bt_tx_errors;
+	diag->last_sent = s_bt_tx_last_sent;
 	diag->last_errno = s_bt_tx_last_errno;
 }
