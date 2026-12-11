@@ -7,6 +7,10 @@ on:
     branches: [feature/stock-bluetooth]
   workflow_dispatch:
 
+concurrency:
+  group: sp1-firmware-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-22.04
