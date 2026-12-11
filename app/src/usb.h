@@ -56,7 +56,7 @@
                                         * percent is 0xFF if the ADC read failed. */
 #define USB_CMD_BT_DIAG          0x13u  /* no payload -> OK + [ready:1][dropped:4 LE][count:2 LE][rx bytes]. */
 #define USB_CMD_BT_CONTROL       0x14u  /* validated DEVICE visibility/pairing HCI packet -> OK or ERR. */
-#define USB_CMD_BT_TX_DIAG       0x15u  /* no payload -> OK + TX worker counters/state. */
+#define USB_CMD_BT_TX_DIAG       0x15u  /* no payload -> OK + TX state/counters/last-sent/errno (25 bytes). */
 
 #define USB_STATUS_OK         0x00u
 #define USB_STATUS_ERR        0xFFu
