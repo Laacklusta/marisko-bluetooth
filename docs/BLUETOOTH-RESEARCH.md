@@ -125,3 +125,32 @@ For the generic AIROC sample, the correct Set Visibility payload for discoverabl
 ## UART configuration still unresolved
 
 The current branch's `sp1.dts` and `sp1-pinctrl.dtsi` define I2C and I2S only; there is no `uart1` node/pinctrl declaration in the checked-in board files. Thus `DEVICE_DT_GET(DT_NODELABEL(uart1))` alone is not a valid porting plan. Before enabling the interface, verify the SP-1 nRF pin mapping, UART instance, hardware flow-control wiring, and the module's HCI baud from a CYW20706-specific reference. The generic Infineon sample's `HCI_UART_DEFAULT_BAUD` is target-SDK-defined and must not be assumed to be 115200.
+
+
+## SP-1 UART instance, pins, and baud: stronger reference found
+
+The feldd SP-1 repository documents the nRF-to-CYBT link as captured on real hardware:
+
+| nRF signal | Pin |
+|---|---|
+| TX → module RX | P1.02 |
+| RX ← module TX | P1.04 |
+| RTS | P1.01 |
+| CTS | P1.03 |
+| module reset, active-low | P0.10 |
+
+It identifies the host interface as **UART0, 115200 8N1, hardware flow control**. Its current `app.overlay` explicitly says the Bluetooth-only overlay enables `&uart0`, with the BT pins kept out of the normal no-Bluetooth image. This corrects the earlier tentative UART1 assumption. The CYW20706 evaluation-board makefile independently shows the non-3-Mbps HCI UART default as 115200.
+
+References:
+- feldd, `bluetooth/hardware-and-architecture.md`, commit `b70a3a274b8d5c4b99d6ed1edb9f265d4588d967`: https://github.com/bnjreece/feldd-sp1-firmware/blob/b70a3a274b8d5c4b99d6ed1edb9f265d4588d967/bluetooth/hardware-and-architecture.md
+- feldd, `firmware/app/app.overlay`, same commit: https://github.com/bnjreece/feldd-sp1-firmware/blob/b70a3a274b8d5c4b99d6ed1edb9f265d4588d967/firmware/app/app.overlay
+- Infineon `TARGET_CYBT-353027-EVAL.mk`: https://github.com/Infineon/TARGET_CYBT-353027-EVAL/blob/5d2c436f92b920a64512848e8117cf43e126d916/CYBT-353027-EVAL.mk
+
+This is enough to design the correct nRF-side UART0 pinctrl, but not proof that TE's factory app accepts the generic Set Visibility and Pairing Mode commands. The current branch's board DTS still has no UART0 pinctrl or enablement.
+
+## Revised minimal implementation sequence
+
+1. Add a Bluetooth-only UART0 overlay (P1.02 TX, P1.04 RX, P1.01 RTS, P1.03 CTS; 115200; hardware flow control). Keep it separate from the base overlay so normal boot/audio/upload behavior is unchanged when Bluetooth support is disabled.
+2. Add a small bounded RX parser on UART0. Do not toggle P0.10, reset the module, or send any HCI command at boot. Keep the receive path non-blocking and expose only diagnostic counters/last event through an explicit USB diagnostic request.
+3. Once the read-only diagnostic proves framing and response events from the stock module, send the two generic SDK commands for discoverable+connectable (`DEVICE 0x08`, payload `01 01`) and pairable (`DEVICE 0x09`, payload `01`) only on the manual pairing gesture. Require Command Status responses; never equate UART TX with success.
+4. Preserve factory module firmware, Marisko audio/I2S, codec, USB/ROMe, eMMC, and local playback.
