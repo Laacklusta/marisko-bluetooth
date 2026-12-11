@@ -104,3 +104,24 @@ A reproducible baseline build is still required before this diagnostic is added.
 The standard DEVICE `INQUIRY (0x07)` command starts or cancels a Bluetooth inquiry procedure. Its documented event is an Inquiry Result containing the address/class/RSSI of a *remote discoverable peer*. That is a scan initiated by the SP-1; it is not the operation that makes the SP-1 visible to headphones.
 
 For the intended SP-1-to-headphones use case, the SP-1 must be connectable/discoverable and pairable so the headphones can find and connect to it. Therefore the old v0.7.0 sequence of pairing-mode plus INQUIRY is not an adequate implementation of headphone pairing and may be the wrong direction of discovery. The relevant standard controls are Set Visibility plus Set Pairing Mode, with command status parsed for both. Set Visibility's parameter table ambiguity must be resolved before using it.
+
+
+## Set Visibility payload resolved from official CYW207xx sample source
+
+The Rev. K protocol PDF still contains a copy/paste error in Table 8: the first Set Visibility parameter is labeled with Inquiry behavior. The official Infineon BT SDK sample implementation resolves it unambiguously:
+
+- The UART dispatcher calls `hci_control_handle_set_visibility(p_data[0], p_data[1])`.
+- The handler's arguments are explicitly named `discoverability` and `connectability`.
+- It rejects values above 1 and rejects discoverable-but-not-connectable.
+- It maps byte 0 to `BTM_GENERAL_DISCOVERABLE` / `BTM_NON_DISCOVERABLE`.
+- It maps byte 1 to connectable true/false.
+- It sends a Command Status event.
+
+Source: Infineon `Code-Examples-BT-SDK-for-ModusToolbox`, CYW920820EVB-02/apps/demo/watch/watch.c, commit `fb65fbe6fbc0f0daa9b18837354407148d554acc`, functions `hci_control_device_handle_command`, `hci_control_handle_set_visibility`, and `hci_control_handle_set_pairability`:
+https://github.com/Infineon/Code-Examples-BT-SDK-for-ModusToolbox/blob/fb65fbe6fbc0f0daa9b18837354407148d554acc/CYW920820EVB-02/apps/demo/watch/watch.c
+
+For the generic AIROC sample, the correct Set Visibility payload for discoverable + connectable is therefore `01 01`; Set Pairing Mode payload `01` enables pairing. This is now source-verified for the generic SDK sample, but remains unverified against TE's customized factory module application. Do not transmit automatically until the branch has a known-good UART transport and response parser.
+
+## UART configuration still unresolved
+
+The current branch's `sp1.dts` and `sp1-pinctrl.dtsi` define I2C and I2S only; there is no `uart1` node/pinctrl declaration in the checked-in board files. Thus `DEVICE_DT_GET(DT_NODELABEL(uart1))` alone is not a valid porting plan. Before enabling the interface, verify the SP-1 nRF pin mapping, UART instance, hardware flow-control wiring, and the module's HCI baud from a CYW20706-specific reference. The generic Infineon sample's `HCI_UART_DEFAULT_BAUD` is target-SDK-defined and must not be assumed to be 115200.
