@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* Onboard CYBT-353027-02 factory Bluetooth module.
- * UART TX is restricted to validated visibility/pairing control commands. */
+ * UART TX is restricted to read-only identity and validated DEVICE controls. */
 typedef struct {
 	uint8_t state;
 	uint32_t queued;
