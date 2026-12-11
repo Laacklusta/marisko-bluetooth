@@ -601,7 +601,7 @@ static void handle_bt_control(const uint8_t *payload, uint32_t plen)
 		send_err();
 		return;
 	}
-	/* USB ACK means transmitted by the UART API, not accepted by the module. */
+	/* USB ACK means accepted into the bounded UART TX queue, not transmitted or accepted by the module. */
 	send_ok(NULL, 0);
 }
 
