@@ -1,0 +1,47 @@
+# Stock Bluetooth recovery notes
+
+## Goal
+
+Add the smallest possible change to this Marisko fork to restore the SP-1's existing stock Bluetooth headphone-output behavior. Preserve the factory firmware on the CYBT-353027-02 module. Do not erase, replace, reflash, or independently program that module.
+
+Keep Marisko's existing audio decoder, eMMC, codec initialization, USB/ROMe protocol, and playback timing unchanged unless hardware evidence proves a change is required.
+
+## Hardware facts
+
+- The SP-1 uses an nRF52840 plus a separate Infineon CYBT-353027-02 Bluetooth module (CYW20706 family).
+- The Bluetooth module is connected to the nRF over UART and also receives audio over the shared I2S bus.
+- Community SP-1 hardware references identify UART1 as TX=P1.02, RX=P1.04, RTS=P1.01, CTS=P1.03, with module reset on P0.10 (active-low).
+- The current Marisko board DTS configures I2S output on SDOUT=P1.09, BCLK=P0.12, LRCLK=P0.11. The SP-1 hardware wiki says the Bluetooth module also receives audio via I2S.
+- The stock SP-1 is known to support Bluetooth headphone output. The exact A2DP role, module command protocol, startup behavior, and audio-routing details still need to be established from stock behavior or a trustworthy capture before implementation.
+
+## Previous Marisko attempt
+
+Marisko v0.7.0 added:
+- UART1 at 115200 baud with RTS/CTS.
+- A bluetooth.c helper that sent two assumed WICED-HCI DEVICE-group commands: SET_PAIRING_MODE (0x0009) and INQUIRY (0x0007).
+- A long-hold gesture on volume-up + volume-down to trigger those commands.
+
+The attempt was not a working Bluetooth implementation:
+- Commands were transmitted fire-and-forget; no module response/event parser was present in the initial code.
+- The opcode assumptions were not confirmed against UART traffic from the SP-1's factory module firmware.
+- The gesture's ability to represent both volume buttons on the analog ladder was itself unverified.
+- The v0.7.1 release reverted the feature after several hardware attempts failed to complete pairing. Its release notes say the root cause was not isolated without a logic-analyzer capture.
+
+Do not simply restore v0.7.0 as-is or treat its comments as proof that the commands are correct.
+
+## Safe implementation plan
+
+1. Preserve this fork's current Marisko baseline and build it unchanged.
+2. Establish stock behavior and the exact host-to-module UART exchange, ideally by capturing the stock device while triggering Bluetooth pairing and connecting headphones.
+3. Confirm the UART framing, baud, flow-control behavior, packet format, accepted commands, response/event format, and any required module wake/reset sequence.
+4. Confirm whether the stock module already routes the existing I2S stream to A2DP when connected. If so, do not touch the audio engine or codec path.
+5. Implement only the minimum host-side UART state machine and user gesture needed to reproduce the stock behavior. Parse and validate module responses; do not display a success indication merely because bytes were transmitted.
+6. Keep Bluetooth optional and non-blocking. Failure to initialize or connect must never prevent local speaker/headphone playback, USB/ROMe access, or recovery.
+7. Build and inspect the exact commit's artifact before asking for hardware testing. Hardware pairing and sustained audio output must still be verified by the user.
+
+## Explicit non-goals
+
+- No custom firmware image for the CYBT module.
+- No changes to Marisko's ADPCM decoder, eMMC driver, codec setup, or audio feed thread as a speculative Bluetooth fix.
+- No new A2DP stack on the nRF52840.
+- No guessed HCI opcodes or blind command transmission.
