@@ -197,12 +197,14 @@ uint16_t bt_module_read(uint8_t *dst, uint16_t capacity, uint32_t *dropped)
 	return (uint16_t)ring_buf_get(&s_bt_rx, dst, capacity);
 }
 
-/* Whitelist only the documented DEVICE visibility/pairing controls. Queue
- * transmission for a worker: USB ACK confirms queue acceptance, not UART
- * completion or module acceptance. CTS stalls are bounded by uart_tx timeout. */
+/* Whitelist only documented DEVICE-group commands: read local BD_ADDR,
+ * visibility, and pairing. READ_LOCAL_BDA (0x0F) is read-only and has no
+ * payload; its response arrives asynchronously through the RX ring. Queue
+ * transmission for a worker: USB ACK confirms queue acceptance, not module
+ * acceptance. CTS stalls are bounded by uart_tx timeout. */
 bool bt_module_send_hci_control(const uint8_t *packet, uint16_t length)
 {
-	if (!packet || !bt_module_ready() || length < 6 || length > BT_TX_PACKET_MAX)
+	if (!packet || !bt_module_ready() || length < 5 || length > BT_TX_PACKET_MAX)
 		return false;
 	if (packet[0] != 0x19 || packet[2] != 0x00)
 		return false;
@@ -211,7 +213,11 @@ bool bt_module_send_hci_control(const uint8_t *packet, uint16_t length)
 	if ((uint16_t)(payload_len + 5u) != length)
 		return false;
 
-	if (packet[1] == 0x08) {
+	if (packet[1] == 0x0F) {
+		/* READ_LOCAL_BDA: read-only DEVICE command, zero-byte payload. */
+		if (payload_len != 0)
+			return false;
+	} else if (packet[1] == 0x08) {
 		if (payload_len != 2)
 			return false;
 		if (!((packet[5] == 0 && packet[6] == 0) ||
