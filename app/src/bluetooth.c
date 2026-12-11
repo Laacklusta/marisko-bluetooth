@@ -115,20 +115,31 @@ static void bt_tx_main(void *a, void *b, void *c)
 
 		s_bt_tx_state = 2;
 		if (k_sem_take(&s_bt_tx_done, K_MSEC(BT_TX_EVENT_GUARD_MS)) != 0) {
-			/* The driver's own CTS timeout should normally abort first. This
-			 * is a final bounded recovery attempt if its event is lost. */
-			int abort_err = uart_tx_abort(s_bt_uart);
-			if (abort_err == 0 &&
-			    k_sem_take(&s_bt_tx_done, K_MSEC(BT_TX_ABORT_GUARD_MS)) == 0 &&
-			    s_bt_tx_callback_result == 2) {
+			/* A timeout and UART callback can race at the semaphore boundary.
+			 * Check the callback result before aborting; if no event has arrived,
+			 * request abort and then wait for the driver's final event. */
+			if (s_bt_tx_callback_result == 0) {
+				(void)uart_tx_abort(s_bt_uart);
+				if (s_bt_tx_callback_result == 0)
+					(void)k_sem_take(&s_bt_tx_done,
+							 K_MSEC(BT_TX_ABORT_GUARD_MS));
+			}
+
+			/* The callback result is authoritative even if the timeout path
+			 * won the semaphore race or uart_tx_abort returned an error. */
+			if (s_bt_tx_callback_result == 1) {
+				s_bt_tx_completed++;
+				s_bt_tx_last_errno = 0;
+				s_bt_tx_state = 3;
+			} else if (s_bt_tx_callback_result == 2) {
 				s_bt_tx_aborted++;
 				s_bt_tx_last_errno = -ETIMEDOUT;
 				s_bt_tx_state = 4;
 			} else {
-				/* Do not reuse the transfer buffer if the driver failed to
-				 * confirm abort. Isolate Bluetooth TX; USB/audio keep running. */
+				/* Do not reuse the transfer buffer without a final callback.
+				 * Isolate Bluetooth TX; USB/audio keep running. */
 				s_bt_tx_faulted = true;
-				s_bt_tx_last_errno = (abort_err != 0) ? abort_err : -ETIMEDOUT;
+				s_bt_tx_last_errno = -ETIMEDOUT;
 				s_bt_tx_errors++;
 				s_bt_tx_state = 5;
 			}
