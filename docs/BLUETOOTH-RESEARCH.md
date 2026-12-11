@@ -62,3 +62,38 @@ Reference: https://github.com/ryanmgilmore/feldd-sp1-firmware/tree/main/bluetoot
 ## Implementation guardrail
 
 Keep this change host-side only: preserve the CYBT factory image, Marisko audio engine, codec, eMMC, and ROMe behavior. Do not restore the failed v0.7.0 fire-and-forget commands. Before adding command bytes, establish the exact factory DEVICE-group request/response sequence from source or a stock UART capture. Bluetooth must remain optional and non-blocking.
+
+
+## Official AIROC protocol details (Infineon document 002-16618)
+
+The official AIROC HCI UART Control Protocol guide confirms the framing used by the CYW207xx family:
+
+```
+byte 0: 0x19       HCI_WICED_PKT
+byte 1: command code (low byte)
+byte 2: group code (DEVICE = 0x00)
+byte 3: payload length (low byte)
+byte 4: payload length (high byte)
+byte 5+: payload
+```
+
+The official DEVICE command definitions confirm:
+
+- `0x09` Set Pairing Mode: one payload byte; `01` means pairable and `00` means not pairable.
+- `0x08` Set Visibility: two payload bytes for discoverability and connectability. The published guide's table has an apparent wording inconsistency: its first parameter description says “cancel/start inquiry” despite the section describing visibility. Do not guess this field's semantics or transmit it until checked against the CYW20706 SDK header/source or a known-good stock capture.
+- Both commands report acceptance/rejection through the DEVICE Command Status event; a successful UART write is not proof the command worked.
+- DEVICE event `0x05` is Device Started; DEVICE event `0x08` is Pairing Completed. Pairing Completed includes a result byte (zero is success).
+
+This makes the old v0.7.0 pairing-mode opcode assumption substantially better supported, but does not prove that the TE factory application implements the generic command unchanged. The factory app's documented response to the DEVICE group is encouraging, not a substitute for checking the actual response.
+
+References:
+- Infineon, *AIROC HCI UART Control Protocol*, document 002-16618 Rev. J (2021-11-30), sections 4, 5.1.7–5.1.8, 6.1.1, 6.1.5, and 6.1.8: https://www.infineon.com/assets/row/public/documents/30/96/infineon-airoc-hci-uart-control-protocol-modustoolbox.pdf-software-en.pdf
+- Infineon public protocol header: https://github.com/Infineon/btsdk-include/blob/master/hci_control_api.h
+
+## Current implementation status
+
+No Bluetooth firmware code has been changed yet. The current branch remains the Marisko v0.8.0 baseline plus this research note. The v0.7.0 implementation is not being copied: it has no response parser, and its UART setup/pin assumptions and gesture were not validated on this firmware baseline.
+
+The next safe source change is a receive-only diagnostic on the nRF UART, with bounded buffering and a USB-readable report. It must not reset the CYBT module, send commands, change I2S/codec setup, or block the playback/UI threads. Only after its actual startup/event frames are understood should the host send the documented pairing-mode command and parse the matching Command Status event.
+
+A reproducible baseline build is still required before this diagnostic is added. Use the exact commands and patches in `BUILDING.md`; do not use a generic upstream Zephyr image or omit either local Zephyr patch.
