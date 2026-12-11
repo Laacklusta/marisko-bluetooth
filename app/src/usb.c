@@ -5,6 +5,7 @@
 #include "audio.h"
 #include "saadc.h"
 #include "battery.h"
+#include "bluetooth.h"
 #include "util.h"
 
 #include <zephyr/device.h>
@@ -579,6 +580,21 @@ static void handle_catalog_read(void)
 
 /* ── Command dispatch ────────────────────────────────────────────────────────── */
 
+static void handle_bt_diag(void)
+{
+	uint8_t response[7 + 64] = {0};
+	uint32_t dropped = 0;
+	response[0] = bt_module_ready() ? 1u : 0u;
+	uint16_t count = bt_module_read(&response[7], 64, &dropped);
+	response[1] = (uint8_t)dropped;
+	response[2] = (uint8_t)(dropped >> 8);
+	response[3] = (uint8_t)(dropped >> 16);
+	response[4] = (uint8_t)(dropped >> 24);
+	response[5] = (uint8_t)count;
+	response[6] = (uint8_t)(count >> 8);
+	send_ok(response, 7u + count);
+}
+
 static void dispatch(uint8_t cmd, const uint8_t *payload, uint32_t plen)
 {
 	switch (cmd) {
@@ -600,6 +616,7 @@ static void dispatch(uint8_t cmd, const uint8_t *payload, uint32_t plen)
 	case USB_CMD_POWER_OFF:       handle_power_off();                   break;
 	case USB_CMD_SONG_SWAP:       handle_song_swap(payload, plen);      break;
 	case USB_CMD_BATTERY:         handle_battery();                     break;
+	case USB_CMD_BT_DIAG:         handle_bt_diag();                      break;
 	default:                      send_err();                          break;
 	}
 }
