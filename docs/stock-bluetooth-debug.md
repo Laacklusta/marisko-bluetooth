@@ -9,7 +9,7 @@ USB CDC commands use the existing five-byte frame header:
 ## Read-only TX diagnostics
 
 Command `0x15` has no payload. Its response is the normal five-byte USB response
-header followed by 21 bytes:
+header followed by 25 bytes:
 
 | Offset | Size | Meaning |
 |---:|---:|---|
@@ -18,7 +18,8 @@ header followed by 21 bytes:
 | 5 | 4 | UART_TX_DONE events |
 | 9 | 4 | UART_TX_ABORTED events |
 | 13 | 4 | TX errors |
-| 17 | 4 | Last errno, signed 32-bit |
+| 17 | 4 | Number of bytes sent by the most recent TX event |
+| 21 | 4 | Last errno, signed 32-bit |
 
 All multi-byte fields are little-endian. These counters describe the nRF UART
 transport only; they do not prove that the Bluetooth module accepted a WICED-HCI
