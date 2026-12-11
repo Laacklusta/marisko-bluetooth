@@ -94,7 +94,7 @@ arm-zephyr-eabi-objcopy -O binary \
   --remove-section=.debug_* \
   --remove-section=.comment \
   --remove-section=.ARM.attributes \
-  build/app/zephyr/zephyr.elf \
+  build/app/app/zephyr/zephyr.elf \
   /tmp/full.bin
 
 dd if=/tmp/full.bin of=build/sp1_firmware.bin bs=1 skip=131072
