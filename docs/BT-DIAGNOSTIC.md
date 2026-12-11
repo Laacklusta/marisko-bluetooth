@@ -35,3 +35,31 @@ control commands.
 The current firmware only listens on the factory module UART. Do not use this test
 as a reason to send arbitrary serial data or run a module flashing utility. The
 factory CYBT module image must remain untouched.
+
+
+## Bounded USB control bridge
+
+The firmware now also exposes USB command `0x14` for a tightly validated subset
+of Infineon WICED DEVICE HCI controls. It accepts only:
+
+- Set Visibility (`0x08`): discoverable+connectable (`01 01`) or both disabled (`00 00`).
+- Set Pairing Mode (`0x09`): pairable (`01`) or not pairable (`00`).
+
+It rejects every other HCI command, malformed packet, and payload. This is deliberately
+not a raw UART/HCI bridge and does not expose module firmware download or reset
+operations. A USB OK response means the packet was sent by the UART API; it does
+not mean the module accepted it. The module's own Command Status response must be
+captured and decoded separately.
+
+Run the control/receive utility from PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\bt-control.ps1 -Port COM7 -Action Read
+powershell -ExecutionPolicy Bypass -File .\tools\bt-control.ps1 -Port COM7 -Action Discoverable
+powershell -ExecutionPolicy Bypass -File .\tools\bt-control.ps1 -Port COM7 -Action Pairable
+```
+
+Use `Read` first. It only reads buffered UART data. The other actions transmit
+the corresponding validated module control. Start with `Discoverable` only after
+the read-only test confirms UART readiness; inspect the returned raw bytes before
+assuming the factory module accepted the request. Pairable is a separate control.
