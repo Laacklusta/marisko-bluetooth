@@ -63,3 +63,21 @@ uint16_t bt_module_read(uint8_t *dst, uint16_t capacity, uint32_t *dropped)
 		return 0;
 	return (uint16_t)ring_buf_get(&s_bt_rx, dst, capacity);
 }
+
+
+/* Send only the two documented DEVICE controls. Arbitrary HCI passthrough is intentionally not exposed over USB. */
+bool bt_module_send_hci_control(const uint8_t *packet, uint16_t length)
+{
+	if (!packet || !bt_module_ready() || length < 6 || length > 7) return false;
+	if (packet[0] != 0x19 || packet[2] != 0x00) return false;
+	uint16_t payload_len = (uint16_t)packet[3] | ((uint16_t)packet[4] << 8);
+	if ((uint16_t)(payload_len + 5u) != length) return false;
+	if (packet[1] == 0x08) {
+		if (payload_len != 2) return false;
+		if (!((packet[5] == 0 && packet[6] == 0) || (packet[5] == 1 && packet[6] == 1))) return false;
+	} else if (packet[1] == 0x09) {
+		if (payload_len != 1 || packet[5] > 1) return false;
+	} else return false;
+	for (uint16_t i = 0; i < length; i++) uart_poll_out(s_bt_uart, packet[i]);
+	return true;
+}
