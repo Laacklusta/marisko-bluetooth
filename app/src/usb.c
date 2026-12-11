@@ -610,7 +610,7 @@ static void handle_bt_tx_diag(void)
 {
 	bt_tx_diag_t d;
 	bt_module_get_tx_diag(&d);
-	uint8_t response[21] = {0};
+	uint8_t response[25] = {0};
 	response[0] = d.state;
 	response[1] = (uint8_t)d.queued;
 	response[2] = (uint8_t)(d.queued >> 8);
@@ -628,10 +628,14 @@ static void handle_bt_tx_diag(void)
 	response[14] = (uint8_t)(d.errors >> 8);
 	response[15] = (uint8_t)(d.errors >> 16);
 	response[16] = (uint8_t)(d.errors >> 24);
-	response[17] = (uint8_t)d.last_errno;
-	response[18] = (uint8_t)((uint32_t)d.last_errno >> 8);
-	response[19] = (uint8_t)((uint32_t)d.last_errno >> 16);
-	response[20] = (uint8_t)((uint32_t)d.last_errno >> 24);
+	response[17] = (uint8_t)d.last_sent;
+	response[18] = (uint8_t)(d.last_sent >> 8);
+	response[19] = (uint8_t)(d.last_sent >> 16);
+	response[20] = (uint8_t)(d.last_sent >> 24);
+	response[21] = (uint8_t)d.last_errno;
+	response[22] = (uint8_t)((uint32_t)d.last_errno >> 8);
+	response[23] = (uint8_t)((uint32_t)d.last_errno >> 16);
+	response[24] = (uint8_t)((uint32_t)d.last_errno >> 24);
 	send_ok(response, sizeof(response));
 }
 
