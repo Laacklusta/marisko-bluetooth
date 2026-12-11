@@ -97,3 +97,10 @@ No Bluetooth firmware code has been changed yet. The current branch remains the 
 The next safe source change is a receive-only diagnostic on the nRF UART, with bounded buffering and a USB-readable report. It must not reset the CYBT module, send commands, change I2S/codec setup, or block the playback/UI threads. Only after its actual startup/event frames are understood should the host send the documented pairing-mode command and parse the matching Command Status event.
 
 A reproducible baseline build is still required before this diagnostic is added. Use the exact commands and patches in `BUILDING.md`; do not use a generic upstream Zephyr image or omit either local Zephyr patch.
+
+
+### Important correction: inquiry is not headphone pairing
+
+The standard DEVICE `INQUIRY (0x07)` command starts or cancels a Bluetooth inquiry procedure. Its documented event is an Inquiry Result containing the address/class/RSSI of a *remote discoverable peer*. That is a scan initiated by the SP-1; it is not the operation that makes the SP-1 visible to headphones.
+
+For the intended SP-1-to-headphones use case, the SP-1 must be connectable/discoverable and pairable so the headphones can find and connect to it. Therefore the old v0.7.0 sequence of pairing-mode plus INQUIRY is not an adequate implementation of headphone pairing and may be the wrong direction of discovery. The relevant standard controls are Set Visibility plus Set Pairing Mode, with command status parsed for both. Set Visibility's parameter table ambiguity must be resolved before using it.
