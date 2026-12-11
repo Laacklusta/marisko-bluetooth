@@ -595,6 +595,16 @@ static void handle_bt_diag(void)
 	send_ok(response, 7u + count);
 }
 
+static void handle_bt_control(const uint8_t *payload, uint32_t plen)
+{
+	if (plen > UINT16_MAX || !bt_module_send_hci_control(payload, (uint16_t)plen)) {
+		send_err();
+		return;
+	}
+	/* USB ACK means transmitted by the UART API, not accepted by the module. */
+	send_ok(NULL, 0);
+}
+
 static void dispatch(uint8_t cmd, const uint8_t *payload, uint32_t plen)
 {
 	switch (cmd) {
@@ -617,6 +627,7 @@ static void dispatch(uint8_t cmd, const uint8_t *payload, uint32_t plen)
 	case USB_CMD_SONG_SWAP:       handle_song_swap(payload, plen);      break;
 	case USB_CMD_BATTERY:         handle_battery();                     break;
 	case USB_CMD_BT_DIAG:         handle_bt_diag();                      break;
+	case USB_CMD_BT_CONTROL:      handle_bt_control(payload, plen);     break;
 	default:                      send_err();                          break;
 	}
 }
