@@ -154,3 +154,21 @@ This is enough to design the correct nRF-side UART0 pinctrl, but not proof that 
 2. Add a small bounded RX parser on UART0. Do not toggle P0.10, reset the module, or send any HCI command at boot. Keep the receive path non-blocking and expose only diagnostic counters/last event through an explicit USB diagnostic request.
 3. Once the read-only diagnostic proves framing and response events from the stock module, send the two generic SDK commands for discoverable+connectable (`DEVICE 0x08`, payload `01 01`) and pairable (`DEVICE 0x09`, payload `01`) only on the manual pairing gesture. Require Command Status responses; never equate UART TX with success.
 4. Preserve factory module firmware, Marisko audio/I2S, codec, USB/ROMe, eMMC, and local playback.
+
+
+## Phase 1 implementation committed: receive-only diagnostic
+
+The branch now has a first isolated firmware implementation:
+
+- `app/boards/sp1_nrf52840.overlay` enables the documented SP-1 UART0 wiring at 115200 with RTS/CTS flow control.
+- `app/src/bluetooth.c` polls UART0 from a low-priority thread and stores received bytes in a bounded 256-byte ring buffer. Overflow is counted.
+- `app/src/bluetooth.h` exposes only readiness and diagnostic-read functions.
+- `app/src/usb.c` / `usb.h` add USB command `0x13` (`USB_CMD_BT_DIAG`), returning: ready byte, dropped-byte count (u32 LE), byte count (u16 LE), and up to 64 received UART bytes.
+- `main.c` starts the receive monitor. No command bytes are transmitted to the module; no reset GPIO is touched; no audio/I2S/codec/USB upload code was changed.
+- `app/CMakeLists.txt` includes the new module.
+
+The receive loop is deliberately low priority and non-blocking. It does not wait for UART data and does not run in the audio feed thread.
+
+A GitHub Actions build workflow was added at `.github/workflows/build.yml`, pinned to the project's documented nRF Connect SDK v3.3.0 toolchain image. It applies both required local Zephyr patches, builds the SP-1 board, strips the bootloader's 0x20000-byte offset exactly as in BUILDING.md, checks the resulting binary fits the app partition, and uploads the ELF and .bin artifacts.
+
+**Verification status:** source changes and workflow are committed, but no Actions run is visible yet and no successful compile artifact has been produced. This phase is not flash-ready. Before the first hardware test, CI must pass and the generated `sp1_firmware.bin` must be inspected. The first device test should use the USB diagnostic command only; it must not send any Bluetooth commands.
