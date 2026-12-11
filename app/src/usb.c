@@ -605,6 +605,36 @@ static void handle_bt_control(const uint8_t *payload, uint32_t plen)
 	send_ok(NULL, 0);
 }
 
+/* 0x15 BT_TX_DIAG: read-only UART transmit worker state and counters. */
+static void handle_bt_tx_diag(void)
+{
+	bt_tx_diag_t d;
+	bt_module_get_tx_diag(&d);
+	uint8_t response[21] = {0};
+	response[0] = d.state;
+	response[1] = (uint8_t)d.queued;
+	response[2] = (uint8_t)(d.queued >> 8);
+	response[3] = (uint8_t)(d.queued >> 16);
+	response[4] = (uint8_t)(d.queued >> 24);
+	response[5] = (uint8_t)d.completed;
+	response[6] = (uint8_t)(d.completed >> 8);
+	response[7] = (uint8_t)(d.completed >> 16);
+	response[8] = (uint8_t)(d.completed >> 24);
+	response[9] = (uint8_t)d.aborted;
+	response[10] = (uint8_t)(d.aborted >> 8);
+	response[11] = (uint8_t)(d.aborted >> 16);
+	response[12] = (uint8_t)(d.aborted >> 24);
+	response[13] = (uint8_t)d.errors;
+	response[14] = (uint8_t)(d.errors >> 8);
+	response[15] = (uint8_t)(d.errors >> 16);
+	response[16] = (uint8_t)(d.errors >> 24);
+	response[17] = (uint8_t)d.last_errno;
+	response[18] = (uint8_t)((uint32_t)d.last_errno >> 8);
+	response[19] = (uint8_t)((uint32_t)d.last_errno >> 16);
+	response[20] = (uint8_t)((uint32_t)d.last_errno >> 24);
+	send_ok(response, sizeof(response));
+}
+
 static void dispatch(uint8_t cmd, const uint8_t *payload, uint32_t plen)
 {
 	switch (cmd) {
@@ -628,6 +658,7 @@ static void dispatch(uint8_t cmd, const uint8_t *payload, uint32_t plen)
 	case USB_CMD_BATTERY:         handle_battery();                     break;
 	case USB_CMD_BT_DIAG:         handle_bt_diag();                      break;
 	case USB_CMD_BT_CONTROL:      handle_bt_control(payload, plen);     break;
+	case USB_CMD_BT_TX_DIAG:      handle_bt_tx_diag();                  break;
 	default:                      send_err();                          break;
 	}
 }

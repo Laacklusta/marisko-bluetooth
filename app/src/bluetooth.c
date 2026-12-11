@@ -1,6 +1,7 @@
 #include "bluetooth.h"
 
 #include <string.h>
+#include <errno.h>
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
@@ -12,11 +13,24 @@
 #define BT_TX_THREAD_STACK 768
 #define BT_TX_PACKET_MAX 7
 #define BT_TX_QUEUE_DEPTH 2
+#define BT_TX_TIMEOUT_US 100000
+#define BT_TX_EVENT_GUARD_MS 250
+#define BT_TX_ABORT_GUARD_MS 50
 
 RING_BUF_DECLARE(s_bt_rx, BT_RX_RING_SIZE);
 
 static const struct device *s_bt_uart;
 static volatile uint32_t s_bt_dropped;
+static volatile uint32_t s_bt_tx_queued;
+static volatile uint32_t s_bt_tx_completed;
+static volatile uint32_t s_bt_tx_aborted;
+static volatile uint32_t s_bt_tx_errors;
+static volatile uint8_t s_bt_tx_state; /* 0 idle, 1 queued, 2 active, 3 done, 4 aborted, 5 fault */
+static volatile int32_t s_bt_tx_last_errno;
+static volatile uint8_t s_bt_tx_callback_result; /* 1 done, 2 aborted */
+static volatile bool s_bt_tx_faulted;
+static uint8_t s_bt_tx_active[BT_TX_PACKET_MAX];
+K_SEM_DEFINE(s_bt_tx_done, 0, 1);
 
 typedef struct {
 	uint8_t length;
@@ -48,9 +62,23 @@ static void bt_rx_main(void *a, void *b, void *c)
 	}
 }
 
-/* UART polling TX can block indefinitely while hardware CTS is deasserted.
- * Keep it off the USB command thread so a missing module handshake can never
- * suppress the host ACK or stall normal USB/ROMe service. */
+/* The nRF UARTE async API provides a hardware-flow-control-aware timeout.
+ * Unlike uart_poll_out(), it never blocks this worker waiting for CTS. */
+static void bt_uart_callback(const struct device *dev, struct uart_event *evt,
+			     void *user_data)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(user_data);
+
+	if (evt->type == UART_TX_DONE) {
+		s_bt_tx_callback_result = 1;
+		k_sem_give(&s_bt_tx_done);
+	} else if (evt->type == UART_TX_ABORTED) {
+		s_bt_tx_callback_result = 2;
+		k_sem_give(&s_bt_tx_done);
+	}
+}
+
 static void bt_tx_main(void *a, void *b, void *c)
 {
 	ARG_UNUSED(a);
@@ -59,9 +87,59 @@ static void bt_tx_main(void *a, void *b, void *c)
 
 	bt_tx_message_t message;
 	for (;;) {
-		if (k_msgq_get(&s_bt_tx_queue, &message, K_FOREVER) == 0) {
-			for (uint8_t i = 0; i < message.length; i++)
-				uart_poll_out(s_bt_uart, message.data[i]);
+		if (k_msgq_get(&s_bt_tx_queue, &message, K_FOREVER) != 0)
+			continue;
+
+		if (s_bt_tx_faulted) {
+			s_bt_tx_errors++;
+			s_bt_tx_state = 5;
+			continue;
+		}
+
+		/* Keep the DMA source in static RAM even if a driver callback is
+		 * unexpectedly lost; never leave EasyDMA pointing into a reused stack. */
+		memcpy(s_bt_tx_active, message.data, message.length);
+		k_sem_reset(&s_bt_tx_done);
+		s_bt_tx_callback_result = 0;
+		int err = uart_tx(s_bt_uart, s_bt_tx_active, message.length,
+				  BT_TX_TIMEOUT_US);
+		if (err != 0) {
+			s_bt_tx_last_errno = err;
+			s_bt_tx_errors++;
+			s_bt_tx_state = 5;
+			continue;
+		}
+
+		s_bt_tx_state = 2;
+		if (k_sem_take(&s_bt_tx_done, K_MSEC(BT_TX_EVENT_GUARD_MS)) != 0) {
+			/* The driver's own CTS timeout should normally abort first. This
+			 * is a final bounded recovery attempt if its event is lost. */
+			int abort_err = uart_tx_abort(s_bt_uart);
+			if (abort_err == 0 &&
+			    k_sem_take(&s_bt_tx_done, K_MSEC(BT_TX_ABORT_GUARD_MS)) == 0 &&
+			    s_bt_tx_callback_result == 2) {
+				s_bt_tx_aborted++;
+				s_bt_tx_last_errno = -ETIMEDOUT;
+				s_bt_tx_state = 4;
+			} else {
+				/* Do not reuse the transfer buffer if the driver failed to
+				 * confirm abort. Isolate Bluetooth TX; USB/audio keep running. */
+				s_bt_tx_faulted = true;
+				s_bt_tx_last_errno = (abort_err != 0) ? abort_err : -ETIMEDOUT;
+				s_bt_tx_errors++;
+				s_bt_tx_state = 5;
+			}
+			continue;
+		}
+
+		if (s_bt_tx_callback_result == 1) {
+			s_bt_tx_completed++;
+			s_bt_tx_last_errno = 0;
+			s_bt_tx_state = 3;
+		} else {
+			s_bt_tx_aborted++;
+			s_bt_tx_last_errno = -ETIMEDOUT;
+			s_bt_tx_state = 4;
 		}
 	}
 }
@@ -70,6 +148,14 @@ void bt_module_init(void)
 {
 	s_bt_uart = DEVICE_DT_GET(DT_NODELABEL(uart0));
 	if (!device_is_ready(s_bt_uart)) {
+		s_bt_uart = NULL;
+		return;
+	}
+
+	int callback_err = uart_callback_set(s_bt_uart, bt_uart_callback, NULL);
+	if (callback_err != 0) {
+		s_bt_tx_last_errno = callback_err;
+		s_bt_tx_state = 5;
 		s_bt_uart = NULL;
 		return;
 	}
@@ -103,7 +189,7 @@ uint16_t bt_module_read(uint8_t *dst, uint16_t capacity, uint32_t *dropped)
 
 /* Whitelist only the documented DEVICE visibility/pairing controls. Queue
  * transmission for a worker: USB ACK confirms queue acceptance, not UART
- * completion or module acceptance. A stalled CTS can block only that worker. */
+ * completion or module acceptance. CTS stalls are bounded by uart_tx timeout. */
 bool bt_module_send_hci_control(const uint8_t *packet, uint16_t length)
 {
 	if (!packet || !bt_module_ready() || length < 6 || length > BT_TX_PACKET_MAX)
@@ -128,7 +214,29 @@ bool bt_module_send_hci_control(const uint8_t *packet, uint16_t length)
 		return false;
 	}
 
+	if (s_bt_tx_faulted)
+		return false;
+
 	bt_tx_message_t message = { .length = (uint8_t)length };
 	memcpy(message.data, packet, length);
-	return k_msgq_put(&s_bt_tx_queue, &message, K_NO_WAIT) == 0;
+	s_bt_tx_state = 1;
+	if (k_msgq_put(&s_bt_tx_queue, &message, K_NO_WAIT) != 0) {
+		s_bt_tx_last_errno = -ENOSPC;
+		s_bt_tx_state = 5;
+		return false;
+	}
+	s_bt_tx_queued++;
+	return true;
+}
+
+void bt_module_get_tx_diag(bt_tx_diag_t *diag)
+{
+	if (!diag)
+		return;
+	diag->state = s_bt_tx_state;
+	diag->queued = s_bt_tx_queued;
+	diag->completed = s_bt_tx_completed;
+	diag->aborted = s_bt_tx_aborted;
+	diag->errors = s_bt_tx_errors;
+	diag->last_errno = s_bt_tx_last_errno;
 }
