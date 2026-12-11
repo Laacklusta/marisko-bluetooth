@@ -16,7 +16,9 @@ static so it remains valid even if a driver callback is unexpectedly lost.
 The existing polling RX thread remains in place; Zephyr permits the polling API
 to be used alongside the asynchronous API. UART TX counters are exposed through
 the read-only USB diagnostic command documented in
-[stock-bluetooth-debug.md](stock-bluetooth-debug.md).
+[stock-bluetooth-debug.md](stock-bluetooth-debug.md). The diagnostic also records
+how many bytes the most recent TX callback reports as sent, so a CTS timeout can
+be distinguished from a partial packet transfer.
 
 This change does not toggle the module reset pin, program the CYBT module, or
 change the module's factory firmware. The Bluetooth control allowlist, audio
