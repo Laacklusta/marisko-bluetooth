@@ -9,7 +9,7 @@
 #include <zephyr/sys/ring_buffer.h>
 
 #define BT_RX_RING_SIZE 256
-#define BT_RX_THREAD_STACK 768
+#define BT_RX_DMA_BUF_SIZE 64
 #define BT_TX_THREAD_STACK 768
 #define BT_TX_PACKET_MAX 7
 #define BT_TX_QUEUE_DEPTH 2
@@ -21,6 +21,8 @@ RING_BUF_DECLARE(s_bt_rx, BT_RX_RING_SIZE);
 
 static const struct device *s_bt_uart;
 static volatile uint32_t s_bt_dropped;
+static uint8_t s_bt_rx_dma[2][BT_RX_DMA_BUF_SIZE];
+static uint8_t s_bt_rx_next_buf = 1;
 static volatile uint32_t s_bt_tx_queued;
 static volatile uint32_t s_bt_tx_completed;
 static volatile uint32_t s_bt_tx_aborted;
@@ -40,38 +42,28 @@ typedef struct {
 
 K_MSGQ_DEFINE(s_bt_tx_queue, sizeof(bt_tx_message_t), BT_TX_QUEUE_DEPTH, 4);
 
-K_THREAD_STACK_DEFINE(s_bt_rx_stack, BT_RX_THREAD_STACK);
-static struct k_thread s_bt_rx_thread;
 K_THREAD_STACK_DEFINE(s_bt_tx_stack, BT_TX_THREAD_STACK);
 static struct k_thread s_bt_tx_thread;
-
-static void bt_rx_main(void *a, void *b, void *c)
-{
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
-
-	for (;;) {
-		uint8_t byte;
-		if (s_bt_uart && device_is_ready(s_bt_uart)) {
-			while (uart_poll_in(s_bt_uart, &byte) == 0) {
-				if (ring_buf_put(&s_bt_rx, &byte, 1) != 1)
-					s_bt_dropped++;
-			}
-		}
-		k_msleep(2);
-	}
-}
 
 /* The nRF UARTE async API provides a hardware-flow-control-aware timeout.
  * Unlike uart_poll_out(), it never blocks this worker waiting for CTS. */
 static void bt_uart_callback(const struct device *dev, struct uart_event *evt,
 			     void *user_data)
 {
-	ARG_UNUSED(dev);
 	ARG_UNUSED(user_data);
 
-	if (evt->type == UART_TX_DONE) {
+	if (evt->type == UART_RX_RDY) {
+		const uint8_t *data = evt->data.rx.buf + evt->data.rx.offset;
+		size_t stored = ring_buf_put(&s_bt_rx, data, evt->data.rx.len);
+		s_bt_dropped += (uint32_t)(evt->data.rx.len - stored);
+	} else if (evt->type == UART_RX_BUF_REQUEST) {
+		/* The UARTE driver needs the next DMA buffer before the active one
+		 * fills. Alternate two static RAM buffers for gap-free reception. */
+		if (uart_rx_buf_rsp(dev, s_bt_rx_dma[s_bt_rx_next_buf],
+				    sizeof(s_bt_rx_dma[0])) == 0) {
+			s_bt_rx_next_buf ^= 1u;
+		}
+	} else if (evt->type == UART_TX_DONE) {
 		s_bt_tx_last_sent = (uint32_t)evt->data.tx.len;
 		s_bt_tx_callback_result = 1;
 		k_sem_give(&s_bt_tx_done);
@@ -174,11 +166,15 @@ void bt_module_init(void)
 		return;
 	}
 
-	k_thread_create(&s_bt_rx_thread, s_bt_rx_stack,
-			K_THREAD_STACK_SIZEOF(s_bt_rx_stack),
-			bt_rx_main, NULL, NULL, NULL,
-			K_PRIO_PREEMPT(12), 0, K_NO_WAIT);
-	k_thread_name_set(&s_bt_rx_thread, "bt-rx");
+	/* uart_poll_in() is unsupported once the UARTE async API is enabled.
+	 * Receive through the same async driver as TX instead. */
+	s_bt_rx_next_buf = 1;
+	int rx_err = uart_rx_enable(s_bt_uart, s_bt_rx_dma[0],
+				    sizeof(s_bt_rx_dma[0]), SYS_FOREVER_US);
+	if (rx_err != 0) {
+		s_bt_tx_last_errno = rx_err;
+		s_bt_tx_errors++;
+	}
 
 	k_thread_create(&s_bt_tx_thread, s_bt_tx_stack,
 			K_THREAD_STACK_SIZEOF(s_bt_tx_stack),
