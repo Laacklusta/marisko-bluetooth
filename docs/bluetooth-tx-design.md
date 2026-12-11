@@ -26,11 +26,13 @@ blocking the USB command path or worker queue. A missing completion callback
 is treated as a contained Bluetooth TX fault. The active DMA source buffer is
 static so it remains valid even if a driver callback is unexpectedly lost.
 
-The existing polling RX thread remains in place. UART TX counters are exposed
-through the read-only USB diagnostic command documented in
-[stock-bluetooth-debug.md](stock-bluetooth-debug.md). The diagnostic records
-how many bytes the most recent TX callback reports as sent, allowing a
-zero-byte timeout to be distinguished from a partial packet transfer.
+RX now uses the UARTE asynchronous API as well. The driver explicitly
+returns `-ENOTSUP` from `uart_poll_in()` once its asynchronous callback state
+is active, so a polling RX worker cannot receive module responses in this
+configuration. Two static 64-byte DMA buffers are alternated through
+`UART_RX_BUF_REQUEST`; received spans are copied into the existing 256-byte
+ring buffer. UART TX counters are exposed through the read-only USB diagnostic
+command documented in [stock-bluetooth-debug.md](stock-bluetooth-debug.md).
 
 This change does not toggle the module reset pin, program the CYBT module, or
 change its factory firmware. The Bluetooth control allowlist, audio engine,
