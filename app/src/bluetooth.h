@@ -11,6 +11,7 @@ typedef struct {
 	uint32_t completed;
 	uint32_t aborted;
 	uint32_t errors;
+	uint32_t last_sent;
 	int32_t last_errno;
 } bt_tx_diag_t;
 void bt_module_init(void);
