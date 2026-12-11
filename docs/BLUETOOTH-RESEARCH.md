@@ -45,3 +45,20 @@ Do not simply restore v0.7.0 as-is or treat its comments as proof that the comma
 - No changes to Marisko's ADPCM decoder, eMMC driver, codec setup, or audio feed thread as a speculative Bluetooth fix.
 - No new A2DP stack on the nRF52840.
 - No guessed HCI opcodes or blind command transmission.
+
+## New protocol evidence (feldd project)
+
+The public feldd SP-1 firmware repository documents real-hardware work on this exact CYBT-353027-02 module:
+
+- It identifies the nRF-to-module transport as Infineon WICED / AIROC HCI-Control over UART.
+- It reports that the factory module app responds to the WICED HCI-Control DEVICE command group, while an LE-group probe receives no response.
+- Its private command group 0xF0 belongs to feldd's replacement module app. It is not a command group that can be assumed to exist in the factory module firmware.
+- feldd's BLE features require replacing the module app. That entire path is out of scope for this fork.
+
+This narrows the investigation to the factory app's supported Classic/DEVICE command interface. It does not yet establish the exact command sequence needed to make the factory app discoverable, pair, connect, or route audio. Do not copy feldd's custom 0xF0 protocol or module-flashing path into this fork.
+
+Reference: https://github.com/ryanmgilmore/feldd-sp1-firmware/tree/main/bluetooth
+
+## Implementation guardrail
+
+Keep this change host-side only: preserve the CYBT factory image, Marisko audio engine, codec, eMMC, and ROMe behavior. Do not restore the failed v0.7.0 fire-and-forget commands. Before adding command bytes, establish the exact factory DEVICE-group request/response sequence from source or a stock UART capture. Bluetooth must remain optional and non-blocking.
