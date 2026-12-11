@@ -11,6 +11,7 @@
 #include "audio.h"
 #include "disk.h"
 #include "battery.h"
+#include "bluetooth.h"
 
 struct btn_db { bool raw_prev, stable; uint8_t cnt; };
 
@@ -605,6 +606,7 @@ int main(void)
 	saadc_init();
 	pwm0_init();
 	pwm1_init();   /* pb_leds via PWM1 (dimmable) — before any set_pb_on() */
+	bt_module_init(); /* RX-only; never resets or commands the factory module */
 	charger_init(); /* make sure the battery actually charges; also arms
 	                  * usb_power_present()/battery_charging() for the
 	                  * off_wake gate below. */
