@@ -47,6 +47,24 @@ jobs:
           test -s build/sp1_firmware.bin
           size=$(stat -c%s build/sp1_firmware.bin)
           test "$size" -le $((0xBF000))
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+
+          image = Path("build/sp1_firmware.bin").read_bytes()
+          if len(image) < 8:
+              raise SystemExit("firmware image is too small for a vector table")
+          initial_sp, reset = struct.unpack_from("<II", image)
+          reset_addr = reset & ~1
+          app_base = 0x20000
+          if not 0x20000000 <= initial_sp <= 0x20040000:
+              raise SystemExit(f"invalid nRF52840 SRAM stack pointer: 0x{initial_sp:08X}")
+          if not (app_base <= reset_addr < app_base + len(image)):
+              raise SystemExit(
+                  f"reset vector 0x{reset:08X} is outside the packaged app image"
+              )
+          print(f"Vector check OK: SP=0x{initial_sp:08X}, reset=0x{reset:08X}")
+          PY
           sha256sum build/sp1_firmware.bin
 
       - name: Upload firmware artifacts
