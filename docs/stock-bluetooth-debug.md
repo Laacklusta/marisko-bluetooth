@@ -6,6 +6,22 @@ The module firmware and reset line are intentionally left untouched.
 USB CDC commands use the existing five-byte frame header:
 `[command:1][payload_length:4 little-endian][payload]`.
 
+## Read-only factory-module identity probe
+
+Command `0x14` carries an allowlisted WICED-HCI packet. To query the factory
+module's Bluetooth address, send this five-byte packet as its payload:
+
+```text
+19 0F 00 00 00
+```
+
+This is Infineon's `HCI_CONTROL_COMMAND_READ_LOCAL_BDA` in the DEVICE group.
+It has no command payload and does not change visibility, pairing state,
+module firmware, or persistent storage. The documented response event is
+WICED packet `19 0D 00 06 00`, followed by the six address bytes. Use USB
+command `0x13` to drain and inspect raw UART RX bytes after sending it. A
+successful UART TX completion alone is not proof of a module response.
+
 ## Read-only TX diagnostics
 
 Command `0x15` has no payload. Its response is the normal five-byte USB response
@@ -27,6 +43,6 @@ command or that a remote device paired.
 
 ## Safety
 
-Only the existing allowlisted DEVICE visibility and pairing controls can be sent.
+Only the read-only DEVICE identity query and the existing DEVICE visibility/pairing controls can be sent.
 The factory Bluetooth module firmware, module reset pin, audio engine, eMMC and
 USB/ROMe upload path are not modified by these diagnostics.
