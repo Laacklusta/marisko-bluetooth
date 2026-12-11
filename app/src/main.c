@@ -606,7 +606,6 @@ int main(void)
 	saadc_init();
 	pwm0_init();
 	pwm1_init();   /* pb_leds via PWM1 (dimmable) — before any set_pb_on() */
-	bt_module_init(); /* RX-only; never resets or commands the factory module */
 	charger_init(); /* make sure the battery actually charges; also arms
 	                  * usb_power_present()/battery_charging() for the
 	                  * off_wake gate below. */
@@ -700,6 +699,9 @@ int main(void)
 		}
 	}
 
+	/* Start the passive factory-module UART listener only after the power-on
+	 * hold gate has passed. It never resets or commands the module. */
+	bt_module_init();
 	usb_cdc_init();
 
 	/* Boot animation: a light bounces back and forth across the 4 playback
